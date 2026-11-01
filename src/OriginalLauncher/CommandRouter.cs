@@ -8,11 +8,16 @@ namespace OriginalLauncher;
 /// </summary>
 public sealed class CommandRouter
 {
-    private readonly List<(string Command, Action Execute)> _entries = [];
+    private readonly List<(string Command, string Description, Action Execute)> _entries = [];
 
-    public void RegisterExact(string command, Action execute)
+    /// <summary>
+    /// 登録済みのコマンド一覧（"/" 入力時の機能一覧表示に使う）。
+    /// </summary>
+    public IEnumerable<(string Command, string Description, Action Execute)> Entries => _entries;
+
+    public void RegisterExact(string command, string description, Action execute)
     {
-        _entries.Add((command, execute));
+        _entries.Add((command, description, execute));
     }
 
     /// <summary>
@@ -28,7 +33,7 @@ public sealed class CommandRouter
     /// </summary>
     public bool TryExecute(string query)
     {
-        foreach (var (command, execute) in _entries)
+        foreach (var (command, _, execute) in _entries)
         {
             if (query == command)
             {

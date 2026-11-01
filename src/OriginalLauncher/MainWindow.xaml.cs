@@ -59,10 +59,10 @@ public partial class MainWindow : Window
         ApplyResultFont();
         _ = LoadIndexAsync();
 
-        _commands.RegisterExact("/s", RebuildIndex);
+        _commands.RegisterExact("/s", "インデックスを再構築", RebuildIndex);
         if (_openSettings is not null)
         {
-            _commands.RegisterExact("/o", _openSettings);
+            _commands.RegisterExact("/o", "設定画面を開く", _openSettings);
         }
 
         // Window.Activated/Deactivated は ForceActivate による強制フォーカスと組み合わせると
@@ -227,7 +227,48 @@ public partial class MainWindow : Window
             return;
         }
 
+        // "/" で始まる入力中は、前方一致するコマンド・検索ショートカットの一覧を候補欄に出す。
+        // 一致するものが無ければ通常の検索にフォールバックする。
+        if (text.StartsWith('/') && ShowCommandList(text))
+        {
+            return;
+        }
+
         _searchDebounce.Start();
+    }
+
+    private bool ShowCommandList(string text)
+    {
+        var items = new List<CommandListItem>();
+        foreach (var (command, description, execute) in _commands.Entries)
+        {
+            if (command.StartsWith(text, StringComparison.Ordinal))
+            {
+                items.Add(new CommandListItem(command, description, "CMD", execute));
+            }
+        }
+
+        foreach (var shortcut in _config.SearchShortcuts)
+        {
+            if (shortcut.Prefix.StartsWith(text, StringComparison.Ordinal))
+            {
+                items.Add(new CommandListItem(shortcut.Prefix, shortcut.Description, "SEARCH", () => ArmShortcut(shortcut)));
+            }
+        }
+
+        if (items.Count == 0)
+        {
+            return false;
+        }
+
+        ResultsList.Items.Clear();
+        foreach (var item in items)
+        {
+            ResultsList.Items.Add(item);
+        }
+
+        ResultsList.SelectedIndex = 0;
+        return true;
     }
 
     private void ArmShortcut(SearchShortcutConfig shortcut)
@@ -482,6 +523,12 @@ public partial class MainWindow : Window
 
     private void LaunchSelected()
     {
+        if (ResultsList.SelectedItem is CommandListItem command)
+        {
+            command.Execute();
+            return;
+        }
+
         if (ResultsList.SelectedItem is not ResultItem item)
         {
             return;
@@ -539,7 +586,8 @@ public partial class MainWindow : Window
         var point = Mouse.GetPosition(ResultsList);
         var hit = System.Windows.Media.VisualTreeHelper.HitTest(ResultsList, point);
         var container = hit is null ? null : FindAncestor<System.Windows.Controls.ListBoxItem>(hit.VisualHit);
-        if (container is null)
+        // 機能一覧の行には「フォルダを開く」が意味を持たないため、メニュー自体を出さない。
+        if (container is null || container.DataContext is CommandListItem)
         {
             e.Handled = true;
             return;
