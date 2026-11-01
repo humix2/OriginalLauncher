@@ -50,7 +50,9 @@ public static class IconProvider
 
     public static ImageSource? GetIcon(IndexedEntry entry)
     {
-        var isFolder = entry.Kind == IndexedEntryKind.Folder;
+        // ブックマークはフォルダの場合もファイルの場合もあるため、実体を見て判定する。
+        var isFolder = entry.Kind == IndexedEntryKind.Folder
+            || (entry.Kind == IndexedEntryKind.Bookmark && Directory.Exists(entry.FullPath));
         var cacheKey = isFolder ? FolderCacheKey : entry.FullPath;
 
         if (Cache.TryGetValue(cacheKey, out var cached))

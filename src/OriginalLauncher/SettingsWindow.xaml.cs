@@ -28,6 +28,7 @@ public partial class SettingsWindow : Window
 
     public ObservableCollection<EditableRoot> Roots { get; } = [];
     public ObservableCollection<SearchShortcutConfig> SearchShortcuts { get; } = [];
+    public ObservableCollection<BookmarkConfig> Bookmarks { get; } = [];
 
     public SettingsWindow(LauncherConfig config, string configPath, Action onSaved)
     {
@@ -57,6 +58,11 @@ public partial class SettingsWindow : Window
             });
         }
 
+        foreach (var bookmark in _config.Bookmarks)
+        {
+            Bookmarks.Add(new BookmarkConfig { Name = bookmark.Name, Path = bookmark.Path });
+        }
+
         HotkeyKeyBox.Text = _config.Hotkey.Key;
         ModAltCheck.IsChecked = _config.Hotkey.Modifiers.Contains("Alt", StringComparer.OrdinalIgnoreCase);
         ModControlCheck.IsChecked = _config.Hotkey.Modifiers.Contains("Control", StringComparer.OrdinalIgnoreCase);
@@ -84,6 +90,33 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void AddBookmarkFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog();
+        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        {
+            Bookmarks.Add(new BookmarkConfig { Path = dialog.SelectedPath });
+        }
+    }
+
+    private void AddBookmarkFileButton_Click(object sender, RoutedEventArgs e)
+    {
+        // DereferenceLinks = false: .lnk を選んだときにリンク先ではなくショートカット自体を登録する。
+        var dialog = new Microsoft.Win32.OpenFileDialog { DereferenceLinks = false };
+        if (dialog.ShowDialog(this) == true)
+        {
+            Bookmarks.Add(new BookmarkConfig { Path = dialog.FileName });
+        }
+    }
+
+    private void RemoveBookmarkButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (BookmarksGrid.SelectedItem is BookmarkConfig selected)
+        {
+            Bookmarks.Remove(selected);
+        }
+    }
+
     private void AddShortcutButton_Click(object sender, RoutedEventArgs e)
     {
         SearchShortcuts.Add(new SearchShortcutConfig
@@ -108,6 +141,8 @@ public partial class SettingsWindow : Window
         RootsGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
         ShortcutsGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell, true);
         ShortcutsGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
+        BookmarksGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell, true);
+        BookmarksGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
 
         var hotkeyKey = HotkeyKeyBox.Text.Trim();
         if (string.IsNullOrEmpty(hotkeyKey))
@@ -149,6 +184,11 @@ public partial class SettingsWindow : Window
 
         _config.SearchShortcuts = SearchShortcuts
             .Where(s => !string.IsNullOrWhiteSpace(s.Prefix) && !string.IsNullOrWhiteSpace(s.UrlTemplate))
+            .ToList();
+
+        _config.Bookmarks = Bookmarks
+            .Where(b => !string.IsNullOrWhiteSpace(b.Path))
+            .Select(b => new BookmarkConfig { Name = b.Name.Trim(), Path = b.Path.Trim() })
             .ToList();
 
         _config.Save(_configPath);

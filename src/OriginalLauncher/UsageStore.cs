@@ -4,15 +4,22 @@ using System.Text.Json;
 namespace OriginalLauncher;
 
 /// <summary>
-/// 起動したエントリの使用回数・最終使用日時を記録し、検索結果のランキング(頻度→最近使った順)に使う。
+/// 起動したエントリの使用回数・最終使用日時・frecency スコアを記録し、検索結果のランキングに使う。
 /// %AppData%\OriginalLauncher\usage.json に永続化する。
 /// </summary>
 public sealed class UsageStore
 {
+    // スコアの半減期。1回の起動の重みはこの日数ごとに半分になる。
+    // 単純な回数だと「昔たくさん使ったもの」が最近よく使うものより上に居座り続けるため、時間で減衰させる。
+    private static readonly double HalfLifeDays = 7.0;
+
     private sealed class UsageEntry
     {
         public int Count { get; set; }
         public DateTime LastUsedUtc { get; set; }
+
+        // LastUsedUtc 時点でのスコア。旧形式の usage.json には無いため null を許容し、読み込み時に Count から推定する。
+        public double? Score { get; set; }
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -39,6 +46,12 @@ public sealed class UsageStore
                 var loaded = JsonSerializer.Deserialize<Dictionary<string, UsageEntry>>(json, JsonOptions);
                 if (loaded is not null)
                 {
+                    foreach (var entry in loaded.Values)
+                    {
+                        // 旧形式からの移行: 全起動が LastUsedUtc に行われたとみなす。
+                        entry.Score ??= entry.Count;
+                    }
+
                     return new Dictionary<string, UsageEntry>(loaded, StringComparer.OrdinalIgnoreCase);
                 }
             }
@@ -51,19 +64,27 @@ public sealed class UsageStore
         return new Dictionary<string, UsageEntry>(StringComparer.OrdinalIgnoreCase);
     }
 
+    private static double Decay(double score, DateTime fromUtc, DateTime toUtc)
+    {
+        var days = Math.Max(0, (toUtc - fromUtc).TotalDays);
+        return score * Math.Pow(0.5, days / HalfLifeDays);
+    }
+
     /// <summary>
     /// エントリが起動されたことを記録する。
     /// </summary>
     public void RecordLaunch(string fullPath)
     {
+        var now = DateTime.UtcNow;
         if (_entries.TryGetValue(fullPath, out var entry))
         {
+            entry.Score = Decay(entry.Score ?? entry.Count, entry.LastUsedUtc, now) + 1;
             entry.Count++;
-            entry.LastUsedUtc = DateTime.UtcNow;
+            entry.LastUsedUtc = now;
         }
         else
         {
-            _entries[fullPath] = new UsageEntry { Count = 1, LastUsedUtc = DateTime.UtcNow };
+            _entries[fullPath] = new UsageEntry { Count = 1, LastUsedUtc = now, Score = 1 };
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -72,6 +93,14 @@ public sealed class UsageStore
 
     public int GetCount(string fullPath) =>
         _entries.TryGetValue(fullPath, out var entry) ? entry.Count : 0;
+
+    /// <summary>
+    /// 使用頻度と新しさを合わせたスコア（frecency）。起動ごとに +1 され、半減期 <see cref="HalfLifeDays"/> 日で減衰する。
+    /// </summary>
+    public double GetScore(string fullPath) =>
+        _entries.TryGetValue(fullPath, out var entry)
+            ? Decay(entry.Score ?? entry.Count, entry.LastUsedUtc, DateTime.UtcNow)
+            : 0;
 
     public DateTime GetLastUsedUtc(string fullPath) =>
         _entries.TryGetValue(fullPath, out var entry) ? entry.LastUsedUtc : DateTime.MinValue;

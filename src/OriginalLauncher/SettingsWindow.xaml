@@ -113,6 +113,21 @@
                     <Button x:Name="RemoveRootButton" Content="削除" Click="RemoveRootButton_Click" />
                 </StackPanel>
 
+                <TextBlock Text="ブックマーク" Style="{StaticResource SectionHeader}" />
+                <DataGrid x:Name="BookmarksGrid" Height="140" ItemsSource="{Binding Bookmarks}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="名前 (空ならフォルダ名/ファイル名)" Binding="{Binding Name}" Width="180" />
+                        <DataGridTextColumn Header="パス" Binding="{Binding Path}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="AddBookmarkFolderButton" Content="フォルダを追加..." Click="AddBookmarkFolderButton_Click" />
+                    <Button x:Name="AddBookmarkFileButton" Content="ファイルを追加..." Click="AddBookmarkFileButton_Click" />
+                    <Button x:Name="RemoveBookmarkButton" Content="削除" Click="RemoveBookmarkButton_Click" />
+                </StackPanel>
+                <TextBlock Text="インデックス対象ルートの外にあるフォルダ/ファイルを個別に検索対象へ加えます（配下の走査はしません）。検索結果には BMK と表示されます。"
+                           Foreground="{StaticResource InkFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
+
                 <TextBlock Text="最大表示件数" Style="{StaticResource SectionHeader}" />
                 <TextBox x:Name="MaxResultsBox" Width="80" HorizontalAlignment="Left" />
 

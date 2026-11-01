@@ -48,6 +48,10 @@ public sealed class LauncherConfig
         },
     ];
 
+    // インデックス対象ルートの外にある特定のフォルダ/ファイルを個別に検索対象へ加えるブックマーク。
+    // 走査せずにそのまま 1 件として登録されるため、深い階層や除外設定にかかる場所も直接呼び出せる。
+    public List<BookmarkConfig> Bookmarks { get; set; } = [];
+
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OriginalLauncher", "config.json");
 
@@ -93,6 +97,35 @@ public sealed class RootConfig
 
     // fenrir の "-" 除外指定に相当。この配下に前方一致するパスは走査しない。
     public List<string> Excludes { get; set; } = [];
+}
+
+public sealed class BookmarkConfig
+{
+    // 検索に使う表示名。空ならパスのフォルダ名/ファイル名（拡張子なし）を使う。
+    public string Name { get; set; } = "";
+
+    // ブックマークするフォルダまたはファイルのフルパス。
+    public string Path { get; set; } = "";
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string EffectiveName
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(Name))
+            {
+                return Name.Trim();
+            }
+
+            var trimmed = Path.Trim().TrimEnd('\\', '/');
+            var name = File.Exists(trimmed)
+                ? System.IO.Path.GetFileNameWithoutExtension(trimmed)
+                : System.IO.Path.GetFileName(trimmed);
+
+            // "D:\" のようなドライブルートはファイル名部分が空になるため、パスそのものを表示名にする。
+            return string.IsNullOrEmpty(name) ? Path.Trim() : name;
+        }
+    }
 }
 
 public sealed class HotkeyConfig

@@ -298,7 +298,7 @@ public partial class MainWindow : Window
         // 表示名+種別グループ（+Folderのみドライブ）が同じもの（別ルートに同名のショートカット/
         // フォルダがあるケース、同じアプリが実行ファイル・ショートカット・ストアアプリ等複数の形で
         // 登録されているケース）は、グループ内で最も使われている/最近使ったものを代表として1件にまとめる。
-        // 使用回数が多いもの、同数なら最近使ったものを優先する。未使用のものは既存の走査順のまま後ろに残る。
+        // 使用スコア（起動回数を時間で減衰させた frecency）が高いもの、同率なら最近使ったものを優先する。未使用のものは既存の走査順のまま後ろに残る。
         // 種別グループ (AppGroupKind) は、起動対象を表す種別 (Executable/Shortcut/SteamGame/StoreApp) を
         // 同じグループとして扱い、名前が同じなら統合する。Folder だけは別グループとし、たまたま名前が
         // 同じフォルダとアプリを誤って統合しないようにする。
@@ -315,11 +315,11 @@ public partial class MainWindow : Window
                 GroupKind: AppGroupKind(entry.Kind),
                 Drive: AppGroupKind(entry.Kind) == AppGroupKind(IndexedEntryKind.Executable) ? null : Path.GetPathRoot(entry.FullPath)))
             .Select(group => group
-                .OrderByDescending(entry => _usage.GetCount(entry.FullPath))
+                .OrderByDescending(entry => _usage.GetScore(entry.FullPath))
                 .ThenByDescending(entry => _usage.GetLastUsedUtc(entry.FullPath))
                 .ThenBy(entry => KindRank(entry.Kind))
                 .First())
-            .OrderByDescending(entry => _usage.GetCount(entry.FullPath))
+            .OrderByDescending(entry => _usage.GetScore(entry.FullPath))
             .ThenByDescending(entry => _usage.GetLastUsedUtc(entry.FullPath))
             .ThenBy(entry => KindRank(entry.Kind))
             .Take(_config.MaxResults);
@@ -353,6 +353,7 @@ public partial class MainWindow : Window
 
     private static int KindRank(IndexedEntryKind kind) => kind switch
     {
+        IndexedEntryKind.Bookmark => 0,
         IndexedEntryKind.Executable => 0,
         IndexedEntryKind.SteamGame => 0,
         IndexedEntryKind.StoreApp => 0,
@@ -447,16 +448,21 @@ public partial class MainWindow : Window
         });
     }
 
-    private static IReadOnlyList<IndexedEntry> MergeWithExternalScanners(IReadOnlyList<IndexedEntry> fileEntries)
+    private IReadOnlyList<IndexedEntry> MergeWithExternalScanners(IReadOnlyList<IndexedEntry> fileEntries)
     {
         var steamEntries = SteamLibraryScanner.BuildIndex();
         var storeEntries = PackageAppScanner.BuildIndex();
-        if (steamEntries.Count == 0 && storeEntries.Count == 0)
+
+        // ブックマークは config の内容をそのまま使うだけなので index.json には保存せず毎回作り直す。
+        // ルート走査でも同じパスが見つかっている場合は、ユーザーが明示的に付けた名前を優先してブックマーク側だけ残す。
+        var bookmarks = FileIndexer.BuildBookmarks(_config);
+        if (bookmarks.Count > 0)
         {
-            return fileEntries;
+            var bookmarkedPaths = new HashSet<string>(bookmarks.Select(b => b.FullPath), StringComparer.OrdinalIgnoreCase);
+            fileEntries = fileEntries.Where(e => !bookmarkedPaths.Contains(e.FullPath)).ToList();
         }
 
-        return [.. fileEntries, .. steamEntries, .. storeEntries];
+        return [.. bookmarks, .. fileEntries, .. steamEntries, .. storeEntries];
     }
 
     private void OpenSearchShortcut(SearchShortcutConfig shortcut, string query)

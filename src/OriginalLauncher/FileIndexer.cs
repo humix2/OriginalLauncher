@@ -9,6 +9,7 @@ public enum IndexedEntryKind
     Shortcut,
     SteamGame,
     StoreApp,
+    Bookmark,
 }
 
 public sealed record IndexedEntry(string DisplayName, string FullPath, IndexedEntryKind Kind)
@@ -30,6 +31,7 @@ public sealed record IndexedEntry(string DisplayName, string FullPath, IndexedEn
         IndexedEntryKind.Shortcut => "LNK",
         IndexedEntryKind.SteamGame => "STEAM",
         IndexedEntryKind.StoreApp => "APP",
+        IndexedEntryKind.Bookmark => "BMK",
         _ => "",
     };
 
@@ -107,6 +109,24 @@ public sealed class FileIndexer(LauncherConfig config)
                 : IndexedEntryKind.Executable;
             entries.Add(new IndexedEntry(Path.GetFileNameWithoutExtension(childPath), childPath, kind));
         }
+    }
+
+    /// <summary>
+    /// 設定のブックマークを検索対象のエントリにする。走査はせず、存在するパスだけを 1 件ずつ登録する。
+    /// </summary>
+    public static IReadOnlyList<IndexedEntry> BuildBookmarks(LauncherConfig config)
+    {
+        var entries = new List<IndexedEntry>();
+        foreach (var bookmark in config.Bookmarks)
+        {
+            var path = bookmark.Path.Trim();
+            if (path.Length > 0 && (Directory.Exists(path) || File.Exists(path)))
+            {
+                entries.Add(new IndexedEntry(bookmark.EffectiveName, path, IndexedEntryKind.Bookmark));
+            }
+        }
+
+        return entries;
     }
 
     private bool IsExcluded(string fullPath, string name, RootConfig root)
