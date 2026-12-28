@@ -350,17 +350,19 @@ public partial class MainWindow : Window
         // 誤って統合しないようにする。
         // 使用回数・最終使用日時が同率の場合は、実行ファイル (.exe) > ショートカット (.lnk) > フォルダ
         // の優先順位にする。基本的に実行対象を示した方が使いやすいため。
+        // スコアの減衰計算は全候補で同じ基準時刻を使う（同じキーを共有するエントリを正しく同点にするため）。
+        var now = DateTime.UtcNow;
         var ranked = matches
             .GroupBy(entry => (
                 Name: entry.DisplayName.ToLowerInvariant(),
                 GroupKind: AppGroupKind(entry.Kind),
                 Drive: AppGroupKind(entry.Kind) == AppGroupKind(IndexedEntryKind.Executable) ? null : Path.GetPathRoot(entry.FullPath)))
             .Select(group => group
-                .OrderByDescending(entry => _usage.GetScore(entry.FullPath))
+                .OrderByDescending(entry => _usage.GetScore(entry.FullPath, now))
                 .ThenByDescending(entry => _usage.GetLastUsedUtc(entry.FullPath))
                 .ThenBy(entry => KindRank(entry.Kind))
                 .First())
-            .OrderByDescending(entry => _usage.GetScore(entry.FullPath))
+            .OrderByDescending(entry => _usage.GetScore(entry.FullPath, now))
             .ThenByDescending(entry => _usage.GetLastUsedUtc(entry.FullPath))
             .ThenBy(entry => KindRank(entry.Kind))
             .Take(_config.MaxResults);

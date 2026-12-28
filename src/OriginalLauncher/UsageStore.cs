@@ -96,10 +96,13 @@ public sealed class UsageStore
 
     /// <summary>
     /// 使用頻度と新しさを合わせたスコア（frecency）。起動ごとに +1 され、半減期 <see cref="HalfLifeDays"/> 日で減衰する。
+    /// 並べ替えで比較する場合は全エントリで同じ <paramref name="nowUtc"/> を渡すこと。呼び出しごとに現在時刻を
+    /// 取ると、同じキーを共有するエントリ（Steam ゲームとそのインストール先フォルダ等）でも評価順によって
+    /// わずかにスコアがずれ、同点時の種別優先順位が効かなくなる。
     /// </summary>
-    public double GetScore(string fullPath) =>
+    public double GetScore(string fullPath, DateTime nowUtc) =>
         _entries.TryGetValue(fullPath, out var entry)
-            ? Decay(entry.Score ?? entry.Count, entry.LastUsedUtc, DateTime.UtcNow)
+            ? Decay(entry.Score ?? entry.Count, entry.LastUsedUtc, nowUtc)
             : 0;
 
     public DateTime GetLastUsedUtc(string fullPath) =>
