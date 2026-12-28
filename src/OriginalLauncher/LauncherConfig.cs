@@ -52,6 +52,10 @@ public sealed class LauncherConfig
     // 走査せずにそのまま 1 件として登録されるため、深い階層や除外設定にかかる場所も直接呼び出せる。
     public List<BookmarkConfig> Bookmarks { get; set; } = [];
 
+    // "/i" で受信トレイを表示する Gmail アドレス。空なら無効。
+    // アプリ パスワードはここには保存せず、CredentialStore（Windows 資格情報マネージャー）に置く。
+    public string GmailAddress { get; set; } = "";
+
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OriginalLauncher", "config.json");
 

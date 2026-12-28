@@ -36,6 +36,13 @@
             <Setter Property="BorderBrush" Value="{StaticResource Border}" />
             <Setter Property="Padding" Value="4" />
         </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="{StaticResource Surface}" />
+            <Setter Property="Foreground" Value="{StaticResource Ink}" />
+            <Setter Property="CaretBrush" Value="{StaticResource Ink}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Border}" />
+            <Setter Property="Padding" Value="4" />
+        </Style>
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{StaticResource Ink}" />
             <Setter Property="Margin" Value="0,0,14,0" />
@@ -149,6 +156,28 @@
                     <Button x:Name="RemoveShortcutButton" Content="削除" Click="RemoveShortcutButton_Click" />
                 </StackPanel>
                 <TextBlock Text="プレフィックスちょうどを入力すると入力欄がクリアされ、説明が右側に表示された「待機状態」になります。続けて検索語を入力して Enter で実行します（Esc で待機状態のみ解除）。&#10;例: /m 説明=GoogleMap検索 URL=https://www.google.com/maps/search/{query}　/a 説明=Amazon検索 URL=https://www.amazon.co.jp/s?k={query}"
+                           Foreground="{StaticResource InkFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
+
+                <TextBlock Text="Gmail (/i で「メイン」の最新20件を表示)" Style="{StaticResource SectionHeader}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="280" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="アドレス:" VerticalAlignment="Center" />
+                    <TextBox x:Name="GmailAddressBox" Grid.Row="0" Grid.Column="1" />
+                    <TextBlock Grid.Row="1" Text="アプリ パスワード:" VerticalAlignment="Center" Margin="0,8,0,0" />
+                    <PasswordBox x:Name="GmailPasswordBox" Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" />
+                    <Button x:Name="TestGmailButton" Grid.Row="1" Grid.Column="2" Content="接続テスト" Click="TestGmailButton_Click"
+                            HorizontalAlignment="Left" Margin="8,8,0,0" />
+                </Grid>
+                <TextBlock x:Name="GmailStatusText" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0" />
+                <TextBlock Text="通常のパスワードではなく、Google アカウントで発行した「アプリ パスワード」を入力します（2段階認証が必要）。config.json ではなく Windows 資格情報マネージャーに保存されます。保存済みなら空欄のままで構いません。アドレスを空にして保存すると、保存済みのパスワードも削除されます。"
                            Foreground="{StaticResource InkFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
             </StackPanel>
         </ScrollViewer>

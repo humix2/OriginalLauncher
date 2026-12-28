@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly MigemoService? _migemo;
     private readonly LauncherConfig _config;
     private readonly UsageStore _usage;
+    private readonly GmailService _gmail;
     private readonly CommandRouter _commands = new();
     private readonly DispatcherTimer _foregroundWatcher;
     private readonly DispatcherTimer _searchDebounce;
@@ -32,6 +33,9 @@ public partial class MainWindow : Window
     // "//" や "/a" のようなプレフィックスちょうどを入力すると、この待機状態に入る。
     // 入力欄はクリアされ、以降の入力はこのショートカットへの検索語として扱われる。
     private SearchShortcutConfig? _armedShortcut;
+
+    // "/i" で受信トレイを表示している間 true。入力欄は空のまま、文字を打つと通常の検索に戻る。
+    private bool _showingMail;
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
@@ -53,13 +57,16 @@ public partial class MainWindow : Window
         _migemo = migemo;
         _config = config;
         _usage = usage;
+        _gmail = new GmailService(config);
         _openSettings = openSettings;
         _showNotice = showNotice;
         _index = [];
         ApplyResultFont();
         _ = LoadIndexAsync();
+        _ = _gmail.RefreshAsync();
 
         _commands.RegisterExact("/s", "インデックスを再構築", RebuildIndex);
+        _commands.RegisterExact("/i", "Gmail の受信トレイを表示", ShowMail);
         if (_openSettings is not null)
         {
             _commands.RegisterExact("/o", "設定画面を開く", _openSettings);
@@ -100,8 +107,10 @@ public partial class MainWindow : Window
 
     public void ShowPopup()
     {
+        LeaveMail();
         DisarmShortcut();
         QueryBox.Clear();
+        _ = _gmail.RefreshIfStaleAsync();
         Show();
         WindowActivator.ForceActivate(this, () =>
         {
@@ -120,6 +129,7 @@ public partial class MainWindow : Window
     {
         _foregroundWatcher.Stop();
         _searchDebounce.Stop();
+        LeaveMail();
         DisarmShortcut();
         QueryBox.Clear();
 
@@ -155,6 +165,10 @@ public partial class MainWindow : Window
                     // 待機状態だけ解除してポップアップは閉じない（誤入力からの一段階の後戻り）。
                     DisarmShortcut();
                     QueryBox.Clear();
+                }
+                else if (_showingMail)
+                {
+                    LeaveMail();
                 }
                 else
                 {
@@ -196,6 +210,11 @@ public partial class MainWindow : Window
     {
         _searchDebounce.Stop();
         var text = QueryBox.Text;
+
+        if (_showingMail && text.Length > 0)
+        {
+            LeaveMail();
+        }
 
         if (_armedShortcut is null)
         {
@@ -285,6 +304,80 @@ public partial class MainWindow : Window
         _armedShortcut = null;
         ModeHintText.Text = "";
         ModeHintBadge.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// 受信トレイの一覧を表示する。まず手元にある前回の結果を出し、裏で最新を取得して差し替える。
+    /// </summary>
+    private async void ShowMail()
+    {
+        DisarmShortcut();
+        QueryBox.Clear();
+        _showingMail = true;
+
+        var refresh = _gmail.RefreshAsync();
+        RenderMail(isRefreshing: !refresh.IsCompleted);
+        await refresh;
+
+        // 取得を待つ間に検索へ戻ったりポップアップを閉じたりしていたら、表示を上書きしない。
+        if (_showingMail)
+        {
+            RenderMail(isRefreshing: false);
+        }
+    }
+
+    private void LeaveMail()
+    {
+        if (!_showingMail)
+        {
+            return;
+        }
+
+        _showingMail = false;
+        ModeHintText.Text = "";
+        ModeHintBadge.Visibility = Visibility.Collapsed;
+        ResultsList.Items.Clear();
+    }
+
+    private void RenderMail(bool isRefreshing)
+    {
+        // 更新で並びが変わっても、選択中のメールを選択したままにする。
+        var selectedUid = (ResultsList.SelectedItem as MailItem)?.Uid;
+        ResultsList.Items.Clear();
+
+        ModeHintText.Text = !_gmail.IsConfigured ? "Gmail 未設定"
+            : isRefreshing ? "Gmail 更新中…"
+            : _gmail.Error is not null ? "Gmail 更新失敗"
+            : $"Gmail {_gmail.UpdatedAt:HH:mm} 更新";
+        ModeHintBadge.Visibility = Visibility.Visible;
+
+        if (!_gmail.IsConfigured)
+        {
+            ResultsList.Items.Add(new CommandListItem("/o", "設定画面で Gmail アドレスを設定してください", "CMD", () => _openSettings?.Invoke()));
+        }
+        else if (!isRefreshing && _gmail.Error is { } error)
+        {
+            ResultsList.Items.Add(new CommandListItem("再試行", error, "ERR", ShowMail));
+        }
+
+        foreach (var message in _gmail.Messages)
+        {
+            ResultsList.Items.Add(message);
+            if (message.Uid == selectedUid)
+            {
+                ResultsList.SelectedItem = message;
+            }
+        }
+
+        if (ResultsList.SelectedIndex < 0 && ResultsList.Items.Count > 0)
+        {
+            ResultsList.SelectedIndex = 0;
+        }
+
+        if (ResultsList.SelectedItem is not null)
+        {
+            ResultsList.ScrollIntoView(ResultsList.SelectedItem);
+        }
     }
 
     private void RunSearch()
@@ -445,6 +538,8 @@ public partial class MainWindow : Window
     public void ReloadFromConfig()
     {
         ApplyResultFont();
+        _gmail.Reset();
+        _ = _gmail.RefreshAsync();
         _index = BuildFullIndex();
     }
 
@@ -531,6 +626,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (ResultsList.SelectedItem is MailItem mail)
+        {
+            OpenMail(mail);
+            return;
+        }
+
         if (ResultsList.SelectedItem is not ResultItem item)
         {
             return;
@@ -546,6 +647,22 @@ public partial class MainWindow : Window
         }
 
         _usage.RecordLaunch(item.FullPath);
+        HidePopup();
+    }
+
+    private void OpenMail(MailItem mail)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(_gmail.BuildWebUrl(mail)) { UseShellExecute = true });
+        }
+        catch (Win32Exception)
+        {
+            return;
+        }
+
+        _gmail.MarkAsRead(mail);
+
         HidePopup();
     }
 
@@ -588,8 +705,8 @@ public partial class MainWindow : Window
         var point = Mouse.GetPosition(ResultsList);
         var hit = System.Windows.Media.VisualTreeHelper.HitTest(ResultsList, point);
         var container = hit is null ? null : FindAncestor<System.Windows.Controls.ListBoxItem>(hit.VisualHit);
-        // 機能一覧の行には「フォルダを開く」が意味を持たないため、メニュー自体を出さない。
-        if (container is null || container.DataContext is CommandListItem)
+        // 機能一覧やメールの行には「フォルダを開く」が意味を持たないため、メニュー自体を出さない。
+        if (container?.DataContext is not ResultItem)
         {
             e.Handled = true;
             return;

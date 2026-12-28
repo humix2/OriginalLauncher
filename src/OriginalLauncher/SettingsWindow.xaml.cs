@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
 
 namespace OriginalLauncher;
@@ -71,6 +72,7 @@ public partial class SettingsWindow : Window
         SuppressFullscreenCheck.IsChecked = _config.SuppressHotkeyWhenFullscreen;
         MaxResultsBox.Text = _config.MaxResults.ToString();
         ResultFontFamilyBox.Text = _config.ResultFontFamily;
+        GmailAddressBox.Text = _config.GmailAddress;
     }
 
     private void AddRootButton_Click(object sender, RoutedEventArgs e)
@@ -135,6 +137,41 @@ public partial class SettingsWindow : Window
         }
     }
 
+    // Google の画面では4文字ごとに空白を入れて表示されるため、貼り付けられた空白を取り除く。
+    private string EnteredGmailPassword => string.Concat(GmailPasswordBox.Password.Where(c => !char.IsWhiteSpace(c)));
+
+    private async void TestGmailButton_Click(object sender, RoutedEventArgs e)
+    {
+        TestGmailButton.IsEnabled = false;
+        GmailStatusText.Text = "接続しています…";
+        try
+        {
+            var address = GmailAddressBox.Text.Trim();
+            var password = EnteredGmailPassword;
+            if (password.Length == 0)
+            {
+                password = CredentialStore.ReadGmailPassword(address) ?? "";
+            }
+
+            if (address.Length == 0 || password.Length == 0)
+            {
+                GmailStatusText.Text = "アドレスとアプリ パスワードを入力してください。";
+                return;
+            }
+
+            var messages = await Task.Run(() => GmailService.FetchLatestAsync(address, password));
+            GmailStatusText.Text = $"接続できました（最新 {messages.Count} 件を取得）。";
+        }
+        catch (Exception ex)
+        {
+            GmailStatusText.Text = GmailService.DescribeError(ex);
+        }
+        finally
+        {
+            TestGmailButton.IsEnabled = true;
+        }
+    }
+
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
         RootsGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell, true);
@@ -164,6 +201,31 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        var gmailAddress = GmailAddressBox.Text.Trim();
+        var gmailPassword = EnteredGmailPassword;
+        try
+        {
+            if (gmailAddress.Length == 0)
+            {
+                CredentialStore.DeleteGmailPassword();
+            }
+            else if (gmailPassword.Length > 0)
+            {
+                CredentialStore.WriteGmailPassword(gmailAddress, gmailPassword);
+            }
+            else if (CredentialStore.ReadGmailPassword(gmailAddress) is null)
+            {
+                StatusText.Text = "Gmail のアプリ パスワードを入力してください。";
+                return;
+            }
+        }
+        catch (Win32Exception ex)
+        {
+            StatusText.Text = $"Gmail のパスワードを保存できません: {ex.Message}";
+            return;
+        }
+
+        _config.GmailAddress = gmailAddress;
         _config.Hotkey.Key = hotkeyKey;
         _config.Hotkey.Modifiers = BuildModifierList();
         _config.SuppressHotkeyWhenFullscreen = SuppressFullscreenCheck.IsChecked == true;

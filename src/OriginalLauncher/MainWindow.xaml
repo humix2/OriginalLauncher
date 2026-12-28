@@ -34,6 +34,85 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="EntryTemplate">
+            <Grid Margin="20,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Image Grid.Column="0"
+                       Source="{Binding Icon}"
+                       Width="16"
+                       Height="16"
+                       Margin="0,0,10,0"
+                       VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding DisplayName}"
+                           FontSize="13.5"
+                           Foreground="#cfcdc4"
+                           VerticalAlignment="Center" />
+                <Border Grid.Column="2"
+                        BorderBrush="#34363e"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="6,1">
+                    <TextBlock Text="{Binding Tag}"
+                               FontSize="10.5"
+                               Foreground="#8a8d97" />
+                </Border>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="MailTemplate">
+            <Grid Margin="20,8" Width="558">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Ellipse x:Name="UnreadDot"
+                         Grid.Column="0"
+                         Width="6"
+                         Height="6"
+                         Fill="#e3a23d"
+                         HorizontalAlignment="Left"
+                         VerticalAlignment="Center"
+                         Visibility="Hidden" />
+                <TextBlock x:Name="SenderText"
+                           Grid.Column="1"
+                           Text="{Binding Sender}"
+                           FontSize="12.5"
+                           Foreground="#8a8d97"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"
+                           Margin="0,0,12,0" />
+                <TextBlock x:Name="SubjectText"
+                           Grid.Column="2"
+                           Text="{Binding Subject}"
+                           FontSize="13.5"
+                           Foreground="#8a8d97"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="3"
+                           Text="{Binding ReceivedText}"
+                           FontSize="11"
+                           Foreground="#8a8d97"
+                           VerticalAlignment="Center"
+                           Margin="12,0,0,0" />
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsUnread}" Value="True">
+                    <Setter TargetName="UnreadDot" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="SenderText" Property="Foreground" Value="#f0efe9" />
+                    <Setter TargetName="SubjectText" Property="Foreground" Value="#f0efe9" />
+                    <Setter TargetName="SubjectText" Property="FontWeight" Value="Bold" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <local:ResultTemplateSelector x:Key="ResultTemplateSelector"
+                                      EntryTemplate="{StaticResource EntryTemplate}"
+                                      MailTemplate="{StaticResource MailTemplate}" />
     </Window.Resources>
     <Border Background="#1c1e24" BorderBrush="#34363e" BorderThickness="1" CornerRadius="10">
         <StackPanel>
@@ -79,6 +158,7 @@
                          Background="Transparent"
                          BorderThickness="0"
                          MaxHeight="320"
+                         ItemTemplateSelector="{StaticResource ResultTemplateSelector}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          MouseDoubleClick="ResultsList_MouseDoubleClick"
                          ContextMenuOpening="ResultsList_ContextMenuOpening">
@@ -88,37 +168,6 @@
                             <MenuItem Header="フォルダを開く (Ctrl+Enter)" Click="OpenFolderMenuItem_Click" />
                         </ContextMenu>
                     </ListBox.ContextMenu>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="20,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Image Grid.Column="0"
-                                       Source="{Binding Icon}"
-                                       Width="16"
-                                       Height="16"
-                                       Margin="0,0,10,0"
-                                       VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1"
-                                           Text="{Binding DisplayName}"
-                                           FontSize="13.5"
-                                           Foreground="#cfcdc4"
-                                           VerticalAlignment="Center" />
-                                <Border Grid.Column="2"
-                                        BorderBrush="#34363e"
-                                        BorderThickness="1"
-                                        CornerRadius="4"
-                                        Padding="6,1">
-                                    <TextBlock Text="{Binding Tag}"
-                                               FontSize="10.5"
-                                               Foreground="#8a8d97" />
-                                </Border>
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
                 </ListBox>
             </Border>
         </StackPanel>
