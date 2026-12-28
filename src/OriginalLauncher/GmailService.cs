@@ -2,12 +2,13 @@ using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Search;
 using MailKit.Security;
+using MimeKit;
 
 namespace OriginalLauncher;
 
 /// <summary>
 /// Gmail の受信トレイのうち「メイン」に入る最新メールを IMAP で取得し、メモリに保持する。
-/// 本文・添付は取得しない。既読にするのは一覧から開いたメールだけで、一覧の取得では既読状態を変えない。
+/// 本文は開いたときに1通ずつ取得し、添付ファイルは取得しない。既読にするのは一覧から開いたメールだけで、一覧の取得では既読状態を変えない。
 /// 状態の読み書きは UI スレッドから行う前提（通信だけを別スレッドで実行する）。
 /// </summary>
 public sealed class GmailService(LauncherConfig config)
@@ -106,9 +107,7 @@ public sealed class GmailService(LauncherConfig config)
         {
             messages = await Task.Run(() =>
             {
-                var password = CredentialStore.ReadGmailPassword(address)
-                    ?? throw new InvalidOperationException("アプリ パスワードが未設定です（/o で設定）");
-                return FetchLatestAsync(address, password, readUids);
+                return FetchLatestAsync(address, ReadPassword(address), readUids);
             });
         }
         catch (Exception ex)
@@ -138,12 +137,76 @@ public sealed class GmailService(LauncherConfig config)
     public static async Task<IReadOnlyList<MailItem>> FetchLatestAsync(string address, string password, params uint[] readUids)
     {
         using var cancellation = new CancellationTokenSource(FetchTimeout);
-        using var client = new ImapClient();
-        await client.ConnectAsync("imap.gmail.com", 993, SecureSocketOptions.SslOnConnect, cancellation.Token);
-        await client.AuthenticateAsync(address, password, cancellation.Token);
+        using var client = await ConnectAsync(address, password, cancellation.Token);
         var messages = await ReadLatestAsync(client, readUids, cancellation.Token);
         await client.DisconnectAsync(true, cancellation.Token);
         return messages;
+    }
+
+    /// <summary>メール1通の本文を取得する。既読にはしない（表示できてから MarkAsRead を呼ぶ）。</summary>
+    public Task<MailBody> FetchBodyAsync(MailItem item, CancellationToken cancellationToken)
+    {
+        var address = config.GmailAddress;
+        return Task.Run(async () =>
+        {
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cancellation.CancelAfter(FetchTimeout);
+            using var client = await ConnectAsync(address, ReadPassword(address), cancellation.Token);
+            var body = await ReadBodyAsync(client, item.Uid, cancellation.Token);
+            await client.DisconnectAsync(true, cancellation.Token);
+            return body;
+        }, cancellationToken);
+    }
+
+    private static string ReadPassword(string address) =>
+        CredentialStore.ReadGmailPassword(address)
+            ?? throw new InvalidOperationException("アプリ パスワードが未設定です（/o で設定）");
+
+    private static async Task<ImapClient> ConnectAsync(string address, string password, CancellationToken cancellationToken)
+    {
+        var client = new ImapClient();
+        try
+        {
+            await client.ConnectAsync("imap.gmail.com", 993, SecureSocketOptions.SslOnConnect, cancellationToken);
+            await client.AuthenticateAsync(address, password, cancellationToken);
+            return client;
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    private static async Task<MailBody> ReadBodyAsync(ImapClient client, uint uid, CancellationToken cancellationToken)
+    {
+        var inbox = client.Inbox!;
+        await inbox.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
+
+        // 添付ファイルまでダウンロードしないよう、先に構造だけを調べて本文のパートだけを取得する。
+        var id = new UniqueId(uid);
+        var summaries = await inbox.FetchAsync([id], MessageSummaryItems.UniqueId | MessageSummaryItems.BodyStructure, cancellationToken);
+        var summary = summaries.FirstOrDefault()
+            ?? throw new InvalidOperationException("メールが見つかりません（削除または移動された可能性があります）");
+        var attachments = summary.Attachments.Select(part => part.FileName ?? "(名前なし)").ToList();
+
+        // テキスト版は「HTML 非対応の方へ」という案内だけのことがあるため、HTML 版から取り出した文字を優先する。
+        // HTML 版が画像だけで文字を取り出せない場合は、テキスト版を使う。
+        foreach (var part in new[] { summary.HtmlBody, summary.TextBody })
+        {
+            if (part is null || await inbox.GetBodyPartAsync(id, part, cancellationToken) is not TextPart text)
+            {
+                continue;
+            }
+
+            var body = text.IsHtml ? MailBody.FromHtml(text.Text, attachments) : MailBody.FromPlainText(text.Text, attachments);
+            if (!body.IsEmpty)
+            {
+                return body;
+            }
+        }
+
+        return MailBody.FromPlainText("", attachments);
     }
 
     private static async Task<IReadOnlyList<MailItem>> ReadLatestAsync(ImapClient client, uint[] readUids, CancellationToken cancellationToken)
@@ -154,14 +217,18 @@ public sealed class GmailService(LauncherConfig config)
         {
             var uids = readUids.Select(uid => new UniqueId(uid)).ToList();
             await inbox.AddFlagsAsync(uids, MessageFlags.Seen, true, cancellationToken);
-        }        // プロモーション・ソーシャル等のタブに入るメールを除くため、Gmail の検索構文で「メイン」だけに絞る。
+        }
+
+        // プロモーション・ソーシャル等のタブに入るメールを除くため、Gmail の検索構文で「メイン」だけに絞る。
         // 一覧を20件に切ってから除くと件数が減ってしまうため、先に検索してから最新分を取り出す。
         var matches = await inbox.SearchAsync(SearchQuery.GMailRawSearch("category:primary"), cancellationToken);
         var latest = matches.OrderByDescending(uid => uid.Id).Take(MessageCount).ToList();
         if (latest.Count == 0)
         {
             return [];
-        }        var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope
+        }
+
+        var items = MessageSummaryItems.UniqueId | MessageSummaryItems.Envelope
             | MessageSummaryItems.Flags | MessageSummaryItems.InternalDate | MessageSummaryItems.GMailThreadId;
 
         var summaries = await inbox.FetchAsync(latest, items, cancellationToken);
@@ -176,6 +243,7 @@ public sealed class GmailService(LauncherConfig config)
         return new MailItem(
             summary.UniqueId.Id,
             string.IsNullOrWhiteSpace(sender) ? "(差出人不明)" : sender,
+            from?.Address ?? "",
             string.IsNullOrWhiteSpace(subject) ? "(件名なし)" : subject.ReplaceLineEndings(" "),
             summary.InternalDate ?? summary.Date,
             !(summary.Flags ?? MessageFlags.None).HasFlag(MessageFlags.Seen),

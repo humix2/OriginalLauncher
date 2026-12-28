@@ -37,6 +37,9 @@ public partial class MainWindow : Window
     // "/i" で受信トレイを表示している間 true。入力欄は空のまま、文字を打つと通常の検索に戻る。
     private bool _showingMail;
 
+    private MailWindow? _mailWindow;
+    private uint? _lastOpenedMailUid;
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
@@ -194,7 +197,14 @@ public partial class MainWindow : Window
                 }
                 else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
                 {
-                    OpenContainingFolderForSelected();
+                    if (ResultsList.SelectedItem is MailItem mail)
+                    {
+                        OpenMailInBrowser(mail);
+                    }
+                    else
+                    {
+                        OpenContainingFolderForSelected();
+                    }
                 }
                 else if (!_commands.TryExecute(QueryBox.Text))
                 {
@@ -342,7 +352,9 @@ public partial class MainWindow : Window
     private void RenderMail(bool isRefreshing)
     {
         // 更新で並びが変わっても、選択中のメールを選択したままにする。
-        var selectedUid = (ResultsList.SelectedItem as MailItem)?.Uid;
+        // 本文の表示から戻ってきたときは、直前に開いたメールを選択する。
+        var selectedUid = (ResultsList.SelectedItem as MailItem)?.Uid ?? _lastOpenedMailUid;
+        _lastOpenedMailUid = null;
         ResultsList.Items.Clear();
 
         ModeHintText.Text = !_gmail.IsConfigured ? "Gmail 未設定"
@@ -650,9 +662,23 @@ public partial class MainWindow : Window
         HidePopup();
     }
 
+    /// <summary>本文を簡易ポップアップで表示する。Esc で閉じると一覧に戻る。</summary>
     private void OpenMail(MailItem mail)
     {
-        try
+        _mailWindow?.Close();
+        _mailWindow = new MailWindow(mail, _gmail, _config.ResultFontFamily, () =>
+        {
+            ShowPopup();
+            _lastOpenedMailUid = mail.Uid;
+            ShowMail();
+        });
+        _mailWindow.Show();
+        _mailWindow.Activate();
+        HidePopup();
+    }
+
+    private void OpenMailInBrowser(MailItem mail)
+    {        try
         {
             Process.Start(new ProcessStartInfo(_gmail.BuildWebUrl(mail)) { UseShellExecute = true });
         }
