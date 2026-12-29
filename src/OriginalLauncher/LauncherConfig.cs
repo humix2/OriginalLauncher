@@ -153,4 +153,28 @@ public sealed class SearchShortcutConfig
     // 何のショートカットかを表す短い説明。プレフィックス入力後、入力欄の右側に表示される
     // （今どの機能を使っているかを意識させるため）。
     public string Description { get; set; } = "";
+
+    private const string QueryPlaceholder = "{query}";
+
+    public string GetSearchUrl(string query) => UrlTemplate.Replace(QueryPlaceholder, Uri.EscapeDataString(query));
+
+    /// <summary>
+    /// 検索語なしで実行したときに開く URL。通常は UrlTemplate のサイトのトップページ。
+    /// "https://www.google.com/maps/search/{query}" のように検索語がパスに入る場合は、ドメイン直下だと
+    /// 別のサービス（Google 検索）になってしまうため、検索語の手前までの URL を使う。
+    /// </summary>
+    public string GetTopPageUrl()
+    {
+        var emptySearchUrl = GetSearchUrl("");
+        if (!Uri.TryCreate(emptySearchUrl, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return emptySearchUrl;
+        }
+
+        var queryIndex = UrlTemplate.IndexOf(QueryPlaceholder, StringComparison.Ordinal);
+        var pathEnd = UrlTemplate.IndexOfAny(['?', '#']);
+        var isInPath = queryIndex >= 0 && (pathEnd < 0 || queryIndex < pathEnd);
+        return isInPath ? UrlTemplate[..queryIndex] : uri.GetLeftPart(UriPartial.Authority) + "/";
+    }
 }

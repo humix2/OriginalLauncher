@@ -155,7 +155,7 @@
                     <Button x:Name="AddShortcutButton" Content="追加" Click="AddShortcutButton_Click" />
                     <Button x:Name="RemoveShortcutButton" Content="削除" Click="RemoveShortcutButton_Click" />
                 </StackPanel>
-                <TextBlock Text="プレフィックスちょうどを入力すると入力欄がクリアされ、説明が右側に表示された「待機状態」になります。続けて検索語を入力して Enter で実行します（Esc で待機状態のみ解除）。&#10;例: /m 説明=GoogleMap検索 URL=https://www.google.com/maps/search/{query}　/a 説明=Amazon検索 URL=https://www.amazon.co.jp/s?k={query}"
+                <TextBlock Text="プレフィックスちょうどを入力すると入力欄がクリアされ、説明が右側に表示された「待機状態」になります。続けて検索語を入力して Enter で実行します（空のまま Enter でサイトのトップページを開く、Esc で待機状態のみ解除）。&#10;例: /m 説明=GoogleMap検索 URL=https://www.google.com/maps/search/{query}　/a 説明=Amazon検索 URL=https://www.amazon.co.jp/s?k={query}"
                            Foreground="{StaticResource InkFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
 
                 <TextBlock Text="Gmail (/i で「メイン」の最新20件を表示)" Style="{StaticResource SectionHeader}" />

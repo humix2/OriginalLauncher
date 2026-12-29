@@ -190,7 +190,9 @@ public partial class MainWindow : Window
             case Key.Enter:
                 if (_armedShortcut is not null)
                 {
-                    if (!string.IsNullOrWhiteSpace(QueryBox.Text))
+                    // 候補一覧から Enter で待機状態に入った直後、押しっぱなしのキーリピートで
+                    // 意図せずトップページが開かないよう、検索語が空のときはリピートを無視する。
+                    if (!string.IsNullOrWhiteSpace(QueryBox.Text) || !e.IsRepeat)
                     {
                         OpenSearchShortcut(_armedShortcut, QueryBox.Text);
                     }
@@ -617,7 +619,7 @@ public partial class MainWindow : Window
 
     private void OpenSearchShortcut(SearchShortcutConfig shortcut, string query)
     {
-        var url = shortcut.UrlTemplate.Replace("{query}", Uri.EscapeDataString(query));
+        var url = string.IsNullOrWhiteSpace(query) ? shortcut.GetTopPageUrl() : shortcut.GetSearchUrl(query);
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
